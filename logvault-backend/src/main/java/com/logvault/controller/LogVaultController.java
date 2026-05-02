@@ -12,20 +12,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
-/**
- * REST API for LogVault.
- *
- * GET  /api/v1/sources                 — list all sources
- * POST /api/v1/sources                 — register a new source
- * POST /api/v1/ingest/{sourceId}       — push a raw log line
- * GET  /api/v1/entries                 — search/filter entries
- * GET  /api/v1/alerts                  — recent alerts
- * GET  /api/v1/dashboard               — summary stats
- */
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
@@ -62,11 +54,11 @@ public class LogVaultController {
 
         LogEntry entry = pipeline.ingest(source, req.getMessage());
 
-        return ResponseEntity.status(202).body(Map.of(
-                "entryId",  entry.getId(),
-                "severity", entry.getSeverity(),
-                "parsed",   entry.getParsedMessage()
-        ));
+        Map<String, Object> response = new HashMap<>();
+        response.put("entryId",  entry.getId());
+        response.put("severity", entry.getSeverity());
+        response.put("parsed",   entry.getParsedMessage());
+        return ResponseEntity.status(202).body(response);
     }
 
     @GetMapping("/entries")
@@ -79,7 +71,7 @@ public class LogVaultController {
 
         Severity sevEnum = (severity != null) ? Severity.valueOf(severity.toUpperCase()) : null;
 
-        return em.createQuery("""
+        List<LogEntry> results = em.createQuery("""
             SELECT e FROM LogEntry e
             WHERE (:sourceId IS NULL OR e.source.id = :sourceId)
               AND (:severity  IS NULL OR e.severity  = :severity)
@@ -90,50 +82,58 @@ public class LogVaultController {
                 .setParameter("severity", sevEnum)
                 .setParameter("search", search)
                 .setMaxResults(Math.min(limit, 200))
-                .getResultList()
-                .stream()
-                .map(e -> Map.<String, Object>of(
-                        "id",        e.getId(),
-                        "source",    e.getSource().getName(),
-                        "severity",  e.getSeverity(),
-                        "message",   e.getParsedMessage(),
-                        "timestamp", e.getTimestamp().toString()
-                )).toList();
+                .getResultList();
+
+        List<Map<String, Object>> response = new ArrayList<>();
+        for (LogEntry e : results) {
+            Map<String, Object> row = new HashMap<>();
+            row.put("id",        e.getId());
+            row.put("source",    e.getSource().getName());
+            row.put("severity",  e.getSeverity());
+            row.put("message",   e.getParsedMessage());
+            row.put("timestamp", e.getTimestamp().toString());
+            response.add(row);
+        }
+        return response;
     }
 
     @GetMapping("/alerts")
     @Transactional(readOnly = true)
     public List<Map<String, Object>> recentAlerts() {
-        return em.createQuery(
+        List<Alert> alerts = em.createQuery(
                 "SELECT a FROM Alert a ORDER BY a.firedAt DESC", Alert.class)
                 .setMaxResults(20)
-                .getResultList()
-                .stream()
-                .map(a -> Map.<String, Object>of(
-                        "id",           a.getId(),
-                        "source",       a.getSourceName(),
-                        "severity",     a.getSeverity(),
-                        "message",      a.getMessage(),
-                        "firedAt",      a.getFiredAt().toString(),
-                        "acknowledged", a.isAcknowledged()
-                )).toList();
+                .getResultList();
+
+        List<Map<String, Object>> response = new ArrayList<>();
+        for (Alert a : alerts) {
+            Map<String, Object> row = new HashMap<>();
+            row.put("id",           a.getId());
+            row.put("source",       a.getSourceName());
+            row.put("severity",     a.getSeverity());
+            row.put("message",      a.getMessage());
+            row.put("firedAt",      a.getFiredAt().toString());
+            row.put("acknowledged", a.isAcknowledged());
+            response.add(row);
+        }
+        return response;
     }
 
     @GetMapping("/dashboard")
     @Transactional(readOnly = true)
     public Map<String, Object> dashboard() {
-        long total = em.createQuery("SELECT COUNT(e) FROM LogEntry e", Long.class).getSingleResult();
+        long total  = em.createQuery("SELECT COUNT(e) FROM LogEntry e", Long.class).getSingleResult();
         long alerts = em.createQuery("SELECT COUNT(a) FROM Alert a WHERE a.acknowledged = false", Long.class).getSingleResult();
 
-        return Map.of(
-                "totalEntries",         total,
-                "countByInfo",          countBySev(Severity.INFO),
-                "countByWarn",          countBySev(Severity.WARN),
-                "countByError",         countBySev(Severity.ERROR),
-                "countByCritical",      countBySev(Severity.CRITICAL),
-                "unacknowledgedAlerts", alerts,
-                "sources",              sourceRepo.findAll()
-        );
+        Map<String, Object> response = new HashMap<>();
+        response.put("totalEntries",         total);
+        response.put("countByInfo",          countBySev(Severity.INFO));
+        response.put("countByWarn",          countBySev(Severity.WARN));
+        response.put("countByError",         countBySev(Severity.ERROR));
+        response.put("countByCritical",      countBySev(Severity.CRITICAL));
+        response.put("unacknowledgedAlerts", alerts);
+        response.put("sources",              sourceRepo.findAll());
+        return response;
     }
 
     private long countBySev(Severity s) {
@@ -141,12 +141,14 @@ public class LogVaultController {
                 .setParameter("s", s).getSingleResult();
     }
 
-    @Data public static class CreateSourceRequest {
+    @Data
+    public static class CreateSourceRequest {
         @NotBlank private String name;
         @NotBlank private String type;
     }
 
-    @Data public static class IngestRequest {
+    @Data
+    public static class IngestRequest {
         @NotBlank private String message;
     }
 }
