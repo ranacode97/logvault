@@ -1,6 +1,6 @@
 # LogVault
 
-A real-time log aggregation and classification platform built with Java Spring Boot and React. I built this to practice full-stack development and get familiar with building data pipelines — concepts I find genuinely interesting to work on.
+A real-time log aggregation and classification platform built with Java Spring Boot and Typescript.
 
 ![LogVault Dashboard](dashboard.png)
 
